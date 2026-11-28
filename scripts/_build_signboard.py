@@ -387,6 +387,17 @@ CREATE TABLE IF NOT EXISTS playlist_items(
   dwell_sec INTEGER NOT NULL,
   UNIQUE(playlist_id, seq)
 );
+CREATE TABLE IF NOT EXISTS playlist_item_shadows(
+  id INTEGER PRIMARY KEY,
+  playlist_id INTEGER NOT NULL REFERENCES playlists(id),
+  asset_id INTEGER NOT NULL REFERENCES assets(id),
+  seq INTEGER NOT NULL,
+  dwell_sec INTEGER NOT NULL,
+  status TEXT NOT NULL,
+  created_at REAL NOT NULL,
+  created_by TEXT NOT NULL,
+  UNIQUE(playlist_id, seq)
+);
 CREATE TABLE IF NOT EXISTS time_windows(
   id INTEGER PRIMARY KEY,
   code TEXT UNIQUE NOT NULL,

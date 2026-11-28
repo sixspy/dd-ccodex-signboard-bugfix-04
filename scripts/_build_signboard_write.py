@@ -13,7 +13,12 @@ from audit_svc import write_audit, write_history
 from auth import current_user, require_writer
 from db import connect, rows_to_list
 from locks import acquire, release
-from policies import assert_playlist_ready, assert_screen_online, assert_window_open
+from policies import (
+    assert_playlist_items_ready,
+    assert_playlist_ready,
+    assert_screen_online,
+    assert_window_open,
+)
 from validators import require_positive_int, require_title
 
 router = APIRouter(prefix="/api/publish", tags=["publish"])
@@ -67,6 +72,8 @@ def _load_refs(conn, screen_id, playlist_id, window_id):
         raise HTTPException(404, "屏幕/清单/时段窗不存在")
     assert_screen_online(screen["status"])
     assert_playlist_ready(playlist["status"])
+    # 跨表账实：含草稿/退役条目的清单不得升版本上屏。
+    assert_playlist_items_ready(conn, playlist_id)
     assert_window_open(window["status"])
     return screen, playlist, window
 
@@ -82,7 +89,7 @@ def publish_official(body: dict, authorization: str | None = Header(default=None
     summary = require_title(body.get("summary") or "正式发布", "发布摘要")
     layout_id = body.get("layout_id")
     lock_key = f"publish:{screen_id}"
-    acquire(lock_key, user["username"])
+    lock_token = acquire(lock_key, user["username"])
     try:
         with connect() as conn:
             _load_refs(conn, screen_id, playlist_id, window_id)
@@ -113,7 +120,7 @@ def publish_official(body: dict, authorization: str | None = Header(default=None
         write_audit(user["username"], "publish.official", {"id": pid, "version": version})
         return {"id": pid, "version": version, "path": "official"}
     finally:
-        release(lock_key, user["username"])
+        release(lock_key, lock_token)
 
 
 @router.post("/shadow")
@@ -160,7 +167,7 @@ def promote_shadow(shadow_id: int, authorization: str | None = Header(default=No
             raise HTTPException(409, "影子不可升正")
         screen_id = sh["screen_id"]
     lock_key = f"publish:{screen_id}"
-    acquire(lock_key, user["username"])
+    lock_token = acquire(lock_key, user["username"])
     try:
         with connect() as conn:
             sh = conn.execute("SELECT * FROM publish_shadows WHERE id=?", (shadow_id,)).fetchone()
@@ -196,7 +203,7 @@ def promote_shadow(shadow_id: int, authorization: str | None = Header(default=No
         write_audit(user["username"], "publish.promote", {"shadow_id": shadow_id, "id": pid})
         return {"id": pid, "version": version, "path": "shadow_promote"}
     finally:
-        release(lock_key, user["username"])
+        release(lock_key, lock_token)
 '''
 
 PANIC = r'''
@@ -255,7 +262,7 @@ def panic_official(body: dict, authorization: str | None = Header(default=None))
     screen_id = require_positive_int(body.get("screen_id"), "屏幕编号")
     reason = require_title(body.get("reason") or "紧急撤屏", "原因")
     lock_key = f"publish:{screen_id}"
-    acquire(lock_key, user["username"])
+    lock_token = acquire(lock_key, user["username"])
     try:
         with connect() as conn:
             screen = conn.execute("SELECT * FROM screens WHERE id=?", (screen_id,)).fetchone()
@@ -281,7 +288,7 @@ def panic_official(body: dict, authorization: str | None = Header(default=None))
         write_audit(user["username"], "panic.official", {"id": eid, "screen_id": screen_id})
         return {"id": eid, "path": "official"}
     finally:
-        release(lock_key, user["username"])
+        release(lock_key, lock_token)
 
 
 @router.post("/shadow")
@@ -315,7 +322,7 @@ def promote_panic(shadow_id: int, authorization: str | None = Header(default=Non
         screen_id = sh["screen_id"]
         reason = sh["reason"]
     lock_key = f"publish:{screen_id}"
-    acquire(lock_key, user["username"])
+    lock_token = acquire(lock_key, user["username"])
     try:
         with connect() as conn:
             conn.execute("DELETE FROM publications WHERE screen_id=? AND official=1", (screen_id,))
@@ -333,7 +340,7 @@ def promote_panic(shadow_id: int, authorization: str | None = Header(default=Non
         write_history("panic", eid, "promote_shadow", reason, user["username"])
         return {"id": eid, "path": "shadow_promote"}
     finally:
-        release(lock_key, user["username"])
+        release(lock_key, lock_token)
 '''
 
 OVERRIDES = r'''
@@ -388,7 +395,7 @@ def override_official(body: dict, authorization: str | None = Header(default=Non
     asset_id = body.get("asset_id")
     assert_override_payload(effect, playlist_id, asset_id)
     lock_key = f"override:{screen_id}"
-    acquire(lock_key, user["username"])
+    lock_token = acquire(lock_key, user["username"])
     try:
         with connect() as conn:
             if not conn.execute("SELECT id FROM screens WHERE id=?", (screen_id,)).fetchone():
@@ -417,7 +424,7 @@ def override_official(body: dict, authorization: str | None = Header(default=Non
         write_audit(user["username"], "override.official", {"id": oid})
         return {"id": oid, "path": "official"}
     finally:
-        release(lock_key, user["username"])
+        release(lock_key, lock_token)
 
 
 @router.post("/shadow")
@@ -460,7 +467,7 @@ def promote_override(shadow_id: int, authorization: str | None = Header(default=
             raise HTTPException(409, "影子不可升正")
         screen_id = sh["screen_id"]
     lock_key = f"override:{screen_id}"
-    acquire(lock_key, user["username"])
+    lock_token = acquire(lock_key, user["username"])
     try:
         with connect() as conn:
             sh = conn.execute("SELECT * FROM override_shadows WHERE id=?", (shadow_id,)).fetchone()
@@ -488,7 +495,7 @@ def promote_override(shadow_id: int, authorization: str | None = Header(default=
         write_history("override", oid, "promote_shadow", sh["effect"], user["username"])
         return {"id": oid, "path": "shadow_promote"}
     finally:
-        release(lock_key, user["username"])
+        release(lock_key, lock_token)
 '''
 
 EVALUATE = r'''
@@ -526,20 +533,32 @@ def evaluate_screen(body: dict, authorization: str | None = Header(default=None)
                 "playlist_id": ov["playlist_id"],
                 "asset_id": ov["asset_id"],
                 "now_hm": now_hm,
+                "screen_ready": True,
+                "draft_item_count": 0,
             }
             if ov["effect"] == "force_blank":
                 result["play"] = None
             elif ov["effect"] == "force_asset" and ov["asset_id"]:
                 asset = conn.execute("SELECT * FROM assets WHERE id=?", (ov["asset_id"],)).fetchone()
                 result["play"] = {"kind": "asset", "asset": dict(asset) if asset else None}
+                if asset and asset["status"] != "ready":
+                    result["screen_ready"] = False
+                    result["draft_item_count"] = 1
             elif ov["effect"] == "force_playlist" and ov["playlist_id"]:
                 items = rows_to_list(
                     conn.execute(
-                        "SELECT * FROM playlist_items WHERE playlist_id=? ORDER BY seq",
+                        """
+                        SELECT i.*, a.code asset_code, a.title asset_title, a.kind, a.status asset_status
+                        FROM playlist_items i JOIN assets a ON a.id=i.asset_id
+                        WHERE i.playlist_id=? ORDER BY i.seq
+                        """,
                         (ov["playlist_id"],),
                     ).fetchall()
                 )
+                draft_count = sum(1 for i in items if i["asset_status"] != "ready")
                 result["play"] = {"kind": "playlist", "items": items}
+                result["screen_ready"] = draft_count == 0
+                result["draft_item_count"] = draft_count
             return result
         pub = conn.execute(
             "SELECT * FROM publications WHERE screen_id=? AND official=1 AND status='published'",
@@ -558,19 +577,22 @@ def evaluate_screen(body: dict, authorization: str | None = Header(default=None)
         items = rows_to_list(
             conn.execute(
                 """
-                SELECT i.*, a.code asset_code, a.title asset_title, a.kind
+                SELECT i.*, a.code asset_code, a.title asset_title, a.kind, a.status asset_status
                 FROM playlist_items i JOIN assets a ON a.id=i.asset_id
                 WHERE i.playlist_id=? ORDER BY i.seq
                 """,
                 (pub["playlist_id"],),
             ).fetchall()
         )
+        draft_count = sum(1 for i in items if i["asset_status"] != "ready")
         return {
             "source": "publication",
             "version": pub["version"],
             "playlist_id": pub["playlist_id"],
             "window_id": pub["window_id"],
             "play": {"kind": "playlist", "items": items},
+            "screen_ready": draft_count == 0,
+            "draft_item_count": draft_count,
             "now_hm": now_hm,
         }
 '''

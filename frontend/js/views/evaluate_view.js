@@ -3,17 +3,22 @@ window.SB_VIEWS["evaluate-view"] = {
   template: `
   <div class="panel">
     <h2>在线求值</h2>
-    <p class="lead">给定屏幕与时刻，计算应播内容（覆盖优先）。</p>
+    <p class="lead">给定屏幕与时刻，计算应播内容（覆盖优先）。含草稿条目时明确标红，不假绿。</p>
     <div class="row-form">
       <input v-model.number="screen_id" type="number" placeholder="屏幕ID" />
       <input v-model="now_hm" placeholder="HH:MM" />
       <input v-model="weekday" placeholder="星期1-7" />
       <button class="primary" @click="run">求值</button>
     </div>
+    <p v-if="resultText">
+      齐套判定：
+      <span class="badge" :class="result.screen_ready ? '' : 'bad'">{{ result.screen_ready ? "齐套可播" : "含未可播素材" }}</span>
+      <span v-if="result.draft_item_count" class="badge bad">{{ result.draft_item_count }} 条草稿/退役</span>
+    </p>
     <pre style="white-space:pre-wrap;background:#0d1828;padding:12px;border-radius:10px;">{{ resultText }}</pre>
     <p class="err" v-if="error">{{ error }}</p>
   </div>`,
-  data() { return { screen_id: 1, now_hm: "10:30", weekday: "1", resultText: "", error: "" }; },
+  data() { return { screen_id: 1, now_hm: "10:30", weekday: "1", resultText: "", result: {}, error: "" }; },
   methods: {
     async run() {
       this.error = "";
@@ -22,6 +27,7 @@ window.SB_VIEWS["evaluate-view"] = {
           method: "POST",
           body: JSON.stringify({ screen_id: this.screen_id, now_hm: this.now_hm, weekday: this.weekday })
         });
+        this.result = r;
         this.resultText = JSON.stringify(r, null, 2);
       } catch (e) { this.error = e.message; }
     }

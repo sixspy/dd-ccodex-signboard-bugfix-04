@@ -207,9 +207,7 @@ INDEX_HTML = r'''<!DOCTYPE html>
 </html>
 '''
 
-APP_CSS = r'''
-@import url("https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600;700&family=Space+Grotesk:wght@500;700&display=swap");
-:root {
+APP_CSS = r''':root {
   --bg: #0f1b2d;
   --panel: #16263d;
   --ink: #e8eef7;
@@ -224,7 +222,7 @@ APP_CSS = r'''
 body {
   margin: 0;
   min-height: 100vh;
-  font-family: "IBM Plex Sans", sans-serif;
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
   color: var(--ink);
   background:
     radial-gradient(1200px 600px at 10% -10%, rgba(240,162,2,.18), transparent 55%),
@@ -240,11 +238,11 @@ body {
 .brand-mark {
   width: 42px; height: 42px; border-radius: 10px;
   display: grid; place-items: center;
-  font-family: "Space Grotesk", sans-serif; font-weight: 700;
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; font-weight: 700;
   background: linear-gradient(135deg, var(--accent), #ffcf5c);
   color: #1a1200;
 }
-.brand-name { font-family: "Space Grotesk", sans-serif; font-size: 20px; font-weight: 700; }
+.brand-name { font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 20px; font-weight: 700; letter-spacing: 0.02em; }
 .brand-sub { color: var(--muted); font-size: 12px; margin-top: 2px; }
 .who { color: var(--muted); margin-right: 12px; }
 .login-panel {
@@ -252,7 +250,7 @@ body {
   background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
   display: grid; gap: 12px;
 }
-.login-panel h1 { margin: 0; font-family: "Space Grotesk", sans-serif; }
+.login-panel h1 { margin: 0; font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; font-weight: 700; }
 .hint, .err { color: var(--muted); margin: 0; }
 .err { color: var(--danger); }
 label { display: grid; gap: 6px; font-size: 13px; color: var(--muted); }
@@ -280,13 +278,13 @@ button.danger { background: var(--danger); color: #fff; font-weight: 700; }
   background: rgba(22,38,61,.88); border: 1px solid var(--line);
   border-radius: 16px; padding: 18px 18px 8px; margin-bottom: 16px;
 }
-.panel h2 { margin: 0 0 8px; font-family: "Space Grotesk", sans-serif; font-size: 18px; }
+.panel h2 { margin: 0 0 8px; font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; font-size: 18px; font-weight: 700; }
 .panel p.lead { color: var(--muted); margin: 0 0 14px; font-size: 13px; }
 .stats { display: grid; grid-template-columns: repeat(auto-fit,minmax(140px,1fr)); gap: 12px; }
 .stat {
   background: #0d1828; border-radius: 12px; padding: 14px; border: 1px solid var(--line);
 }
-.stat b { display: block; font-size: 22px; font-family: "Space Grotesk", sans-serif; }
+.stat b { display: block; font-size: 22px; font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; font-weight: 700; }
 .stat span { color: var(--muted); font-size: 12px; }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
@@ -304,6 +302,9 @@ th { color: var(--muted); font-weight: 600; }
   .rail { grid-auto-flow: column; overflow-x: auto; }
   .two-col { grid-template-columns: 1fr; }
 }
+.ok { color: var(--accent2); margin: 0; }
+.muted { color: var(--muted); }
+.warn-line { margin: 12px 0 0; color: var(--accent); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 '''
 
 API_JS = r'''
@@ -450,13 +451,20 @@ const {title.replace("-", "").title().replace(" ", "")}Comp = {{
 VIEWS = {}
 
 VIEWS["dashboard_view.js"] = r'''
-app.component("dashboard-view", {
+window.SB_VIEWS = window.SB_VIEWS || {};
+window.SB_VIEWS["dashboard-view"] = {
   template: `
-  <div class="panel">
-    <h2>总览</h2>
-    <p class="lead">{{ meta.skeleton || "加载中…" }}</p>
-    <div class="stats">
-      <div class="stat" v-for="s in cards" :key="s.k"><b>{{ s.v }}</b><span>{{ s.l }}</span></div>
+  <div>
+    <div class="panel">
+      <h2>总览</h2>
+      <p class="lead">{{ meta.skeleton || "加载中…" }}</p>
+      <div class="stats">
+        <div class="stat" v-for="s in cards" :key="s.k"><b>{{ s.v }}</b><span>{{ s.l }}</span></div>
+      </div>
+      <p v-if="meta.draft_playlist_items" class="warn-line">
+        <span class="badge bad">埋雷</span>
+        正式条目中发现 {{ meta.draft_playlist_items }} 条草稿/退役素材引用，清单不可上屏，请先升正或移除。
+      </p>
     </div>
   </div>`,
   data() { return { meta: {}, cards: [] }; },
@@ -470,9 +478,10 @@ app.component("dashboard-view", {
       { k: "pubs", l: "正式发布", v: d.official_publications },
       { k: "shadows", l: "待升正影子", v: d.open_shadows },
       { k: "ov", l: "生效覆盖", v: d.active_overrides },
+      { k: "draft", l: "草稿污染条目", v: d.draft_playlist_items },
     ];
   }
-});
+};
 '''
 
 VIEWS["zones_view.js"] = r'''
@@ -546,12 +555,13 @@ app.component("screens-view", {
 '''
 
 VIEWS["assets_view.js"] = r'''
-app.component("assets-view", {
+window.SB_VIEWS = window.SB_VIEWS || {};
+window.SB_VIEWS["assets-view"] = {
   template: `
   <div>
     <div class="panel">
       <h2>素材台账</h2>
-      <p class="lead">图片 / 视频 / 网页页 / 滚动条，可播后才能进清单。</p>
+      <p class="lead">图片 / 视频 / 网页页 / 滚动条，可播后才能进清单；草稿只可进影子草案。</p>
       <div class="row-form">
         <input v-model="form.code" placeholder="编码" />
         <input v-model="form.title" placeholder="标题" />
@@ -561,51 +571,156 @@ app.component("assets-view", {
         <button class="primary" @click="create">登记素材</button>
       </div>
       <p class="err" v-if="error">{{ error }}</p>
+      <p class="ok" v-if="msg">{{ msg }}</p>
     </div>
     <div class="panel">
       <table>
-        <thead><tr><th>编码</th><th>标题</th><th>种类</th><th>时长</th><th>分辨率</th><th>状态</th></tr></thead>
+        <thead><tr><th>编码</th><th>标题</th><th>种类</th><th>时长</th><th>分辨率</th><th>状态</th><th>可入正式清单</th><th>正式/影子引用</th><th>流转</th></tr></thead>
         <tbody>
           <tr v-for="a in items" :key="a.id">
             <td>{{ a.code }}</td><td>{{ a.title }}</td><td>{{ a.kind_label }}</td>
-            <td>{{ a.duration_sec }}s</td><td>{{ a.resolution }}</td><td>{{ a.status_label }}</td>
+            <td>{{ a.duration_sec }}s</td><td>{{ a.resolution }}</td>
+            <td><span class="badge" :class="a.status === 'ready' ? '' : 'bad'">{{ a.status_label }}</span></td>
+            <td><span class="badge" :class="a.can_enter_playlist ? '' : 'bad'">{{ a.can_enter_playlist ? "可入" : "不可入" }}</span></td>
+            <td>{{ a.official_item_count }} / {{ a.shadow_item_count }}</td>
+            <td>
+              <button class="ghost" v-if="a.status !== 'ready'" @click="setStatus(a, 'ready')">置可播</button>
+              <button class="ghost" v-else @click="setStatus(a, 'draft')">回草稿</button>
+            </td>
           </tr>
         </tbody>
       </table>
     </div>
   </div>`,
-  data() { return { items: [], error: "", form: { code: "", title: "", kind: "image", resolution: "1920x1080", status: "draft", duration_sec: 12 } }; },
+  data() { return { items: [], error: "", msg: "", form: { code: "", title: "", kind: "image", resolution: "1920x1080", status: "draft", duration_sec: 12 } }; },
   async mounted() { await this.reload(); },
   methods: {
     async reload() { this.items = (await SB.api("/api/assets")).items; },
     async create() {
-      this.error = "";
-      try { await SB.api("/api/assets", { method: "POST", body: JSON.stringify(this.form) }); await this.reload(); }
+      this.error = ""; this.msg = "";
+      try { await SB.api("/api/assets", { method: "POST", body: JSON.stringify(this.form) }); this.msg = "素材已登记"; await this.reload(); }
       catch (e) { this.error = e.message; }
+    },
+    async setStatus(a, status) {
+      this.error = ""; this.msg = "";
+      try {
+        await SB.api("/api/assets/" + a.id, { method: "PATCH", body: JSON.stringify({ status }) });
+        this.msg = "素材 " + a.code + " → " + status;
+        await this.reload();
+      } catch (e) { this.error = e.message; }
     }
   }
-});
+};
 '''
 
 VIEWS["playlists_view.js"] = r'''
-app.component("playlists-view", {
+window.SB_VIEWS = window.SB_VIEWS || {};
+window.SB_VIEWS["playlists-view"] = {
   template: `
-  <div class="panel">
-    <h2>播放清单</h2>
-    <p class="lead">有序素材序列；置为可播后才能发布上屏。</p>
-    <table>
-      <thead><tr><th>编码</th><th>标题</th><th>状态</th><th>过渡</th><th>条目数</th><th>负责人</th></tr></thead>
-      <tbody>
-        <tr v-for="p in items" :key="p.id">
-          <td>{{ p.code }}</td><td>{{ p.title }}</td><td>{{ p.status }}</td>
-          <td>{{ p.transition }}</td><td>{{ p.item_count }}</td><td>{{ p.owner }}</td>
-        </tr>
-      </tbody>
-    </table>
+  <div>
+    <div class="panel">
+      <h2>播放清单</h2>
+      <p class="lead">有序素材序列；置为可播后才能发布上屏。含草稿/退役条目的清单不可上屏。</p>
+      <div class="row-form">
+        <select v-model.number="form.playlist_id">
+          <option v-for="p in items" :key="p.id" :value="p.id">{{ p.code }} · {{ p.title }}</option>
+        </select>
+        <select v-model.number="form.asset_id">
+          <option v-for="a in assets" :key="a.id" :value="a.id">{{ a.code }} · {{ a.status_label }}</option>
+        </select>
+        <input v-model.number="form.seq" type="number" placeholder="序号" />
+        <input v-model.number="form.dwell_sec" type="number" placeholder="停留秒" />
+        <button class="primary" @click="addOfficial">加入正式条目（甲）</button>
+        <button class="ghost" @click="addShadow">加入影子草案（乙）</button>
+      </div>
+      <p class="hint">甲：素材须可播，整笔拒写；乙：草稿只进影子，升正前正式区零改。</p>
+      <p class="err" v-if="error">{{ error }}</p>
+      <p class="ok" v-if="msg">{{ msg }}</p>
+    </div>
+
+    <div class="panel">
+      <table>
+        <thead><tr><th>编码</th><th>标题</th><th>状态</th><th>过渡</th><th>正式条目</th><th>影子草案</th><th>可上屏</th><th>判读</th></tr></thead>
+        <tbody>
+          <tr v-for="p in items" :key="p.id" @click="select(p)" style="cursor:pointer">
+            <td>{{ p.code }}</td><td>{{ p.title }}</td>
+            <td><span class="badge" :class="p.status === 'ready' ? '' : 'warn'">{{ p.status }}</span></td>
+            <td>{{ p.transition }}</td>
+            <td>{{ p.item_count }}<span v-if="p.draft_item_count" class="badge bad">{{ p.draft_item_count }} 草稿</span></td>
+            <td>{{ p.shadow_count }}</td>
+            <td><span class="badge" :class="p.ready_to_publish ? '' : 'bad'">{{ p.ready_to_publish ? "可上屏" : "不可上屏" }}</span></td>
+            <td class="muted">{{ p.blocked_reason || "—" }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="panel" v-if="detail.playlist">
+      <h3>{{ detail.playlist.code }} · 条目明细</h3>
+      <table>
+        <thead><tr><th>序</th><th>素材</th><th>素材状态</th><th>停留</th></tr></thead>
+        <tbody>
+          <tr v-for="i in detail.items" :key="i.id">
+            <td>{{ i.seq }}</td><td>{{ i.asset_code }} · {{ i.asset_title }}</td>
+            <td><span class="badge" :class="i.asset_status === 'ready' ? '' : 'bad'">{{ i.asset_status }}</span></td>
+            <td>{{ i.dwell_sec }}s</td>
+          </tr>
+        </tbody>
+      </table>
+      <h3>影子草案</h3>
+      <table v-if="detail.shadow_items.length">
+        <thead><tr><th>序</th><th>素材</th><th>素材状态</th><th>操作</th></tr></thead>
+        <tbody>
+          <tr v-for="s in detail.shadow_items" :key="s.id">
+            <td>{{ s.seq }}</td><td>{{ s.asset_code }} · {{ s.asset_title }}</td>
+            <td><span class="badge" :class="s.asset_status === 'ready' ? '' : 'warn'">{{ s.asset_status }}</span></td>
+            <td><button class="ghost" @click="promote(s)">升正</button></td>
+          </tr>
+        </tbody>
+      </table>
+      <p class="hint" v-else>无影子草案。</p>
+    </div>
   </div>`,
-  data() { return { items: [] }; },
-  async mounted() { this.items = (await SB.api("/api/playlists")).items; }
-});
+  data() {
+    return {
+      items: [], assets: [], detail: { playlist: null, items: [], shadow_items: [] },
+      error: "", msg: "",
+      form: { playlist_id: null, asset_id: null, seq: 1, dwell_sec: 10 }
+    };
+  },
+  async mounted() {
+    await this.reload();
+    await this.reloadAssets();
+    if (this.items.length) this.form.playlist_id = this.items[0].id;
+    if (this.assets.length) this.form.asset_id = this.assets[0].id;
+  },
+  methods: {
+    async reload() { this.items = (await SB.api("/api/playlists")).items; },
+    async reloadAssets() { this.assets = (await SB.api("/api/assets")).items; },
+    async select(p) { this.detail = await SB.api("/api/playlists/" + p.id); this.form.playlist_id = p.id; },
+    async addOfficial() {
+      this.error = ""; this.msg = "";
+      try {
+        await SB.api("/api/playlists/" + this.form.playlist_id + "/items", { method: "POST", body: JSON.stringify(this.form) });
+        this.msg = "正式条目已加入"; await this.reload(); await this.select({ id: this.form.playlist_id });
+      } catch (e) { this.error = e.message; }
+    },
+    async addShadow() {
+      this.error = ""; this.msg = "";
+      try {
+        const r = await SB.api("/api/playlists/" + this.form.playlist_id + "/shadow-items", { method: "POST", body: JSON.stringify(this.form) });
+        this.msg = "影子草案已写入 id=" + r.id; await this.reload(); await this.select({ id: this.form.playlist_id });
+      } catch (e) { this.error = e.message; }
+    },
+    async promote(s) {
+      this.error = ""; this.msg = "";
+      try {
+        await SB.api("/api/playlists/" + this.form.playlist_id + "/shadow-items/" + s.id + "/promote", { method: "POST", body: "{}" });
+        this.msg = "影子已升正"; await this.reload(); await this.select({ id: this.form.playlist_id });
+      } catch (e) { this.error = e.message; }
+    }
+  }
+};
 '''
 
 VIEWS["windows_view.js"] = r'''
@@ -630,19 +745,27 @@ app.component("windows-view", {
 '''
 
 VIEWS["publish_view.js"] = r'''
-app.component("publish-view", {
+window.SB_VIEWS = window.SB_VIEWS || {};
+window.SB_VIEWS["publish-view"] = {
   template: `
   <div class="two-col">
     <div>
       <div class="panel">
         <h2>发布上屏</h2>
-        <p class="lead">甲：正式事务直写；乙：影子草案再升正。两边不得混用。</p>
+        <p class="lead">甲：正式事务直写；乙：影子草案再升正。两边不得混用。含草稿条目的清单在两条路径都被拒。</p>
         <div class="row-form">
           <input v-model.number="form.screen_id" type="number" placeholder="屏幕ID" />
           <input v-model.number="form.playlist_id" type="number" placeholder="清单ID" />
           <input v-model.number="form.window_id" type="number" placeholder="时段ID" />
           <input v-model="form.summary" placeholder="摘要" />
         </div>
+        <p class="hint" v-if="picked">
+          清单 {{ picked.code }}：
+          <span class="badge" :class="picked.ready_to_publish ? '' : 'bad'">
+            {{ picked.ready_to_publish ? "可上屏" : "不可上屏" }}
+          </span>
+          <span v-if="picked.blocked_reason" class="muted"> {{ picked.blocked_reason }}</span>
+        </p>
         <div class="row-form">
           <button class="primary" @click="official">正式发布（甲）</button>
           <button class="ghost" @click="shadow">写影子草案（乙）</button>
@@ -650,7 +773,7 @@ app.component("publish-view", {
           <button class="primary" @click="promote">升正影子</button>
         </div>
         <p class="err" v-if="error">{{ error }}</p>
-        <p v-if="msg">{{ msg }}</p>
+        <p class="ok" v-if="msg">{{ msg }}</p>
       </div>
       <div class="panel">
         <h3>正式发布</h3>
@@ -680,14 +803,18 @@ app.component("publish-view", {
   data() {
     return {
       form: { screen_id: 1, playlist_id: 1, window_id: 1, summary: "编排发布" },
-      shadowId: null, official: [], shadows: [], error: "", msg: ""
+      shadowId: null, official: [], shadows: [], playlists: [], error: "", msg: ""
     };
+  },
+  computed: {
+    picked() { return this.playlists.find(p => p.id === this.form.playlist_id) || null; }
   },
   async mounted() { await this.reload(); },
   methods: {
     async reload() {
       this.official = (await SB.api("/api/publish/official")).items;
       this.shadows = (await SB.api("/api/publish/shadows")).items;
+      this.playlists = (await SB.api("/api/playlists")).items;
     },
     async official() {
       this.error = ""; this.msg = "";
@@ -711,7 +838,7 @@ app.component("publish-view", {
       } catch (e) { this.error = e.message; }
     }
   }
-});
+};
 '''
 
 VIEWS["panic_view.js"] = r'''
@@ -806,21 +933,27 @@ app.component("overrides-view", {
 '''
 
 VIEWS["evaluate_view.js"] = r'''
-app.component("evaluate-view", {
+window.SB_VIEWS = window.SB_VIEWS || {};
+window.SB_VIEWS["evaluate-view"] = {
   template: `
   <div class="panel">
     <h2>在线求值</h2>
-    <p class="lead">给定屏幕与时刻，计算应播内容（覆盖优先）。</p>
+    <p class="lead">给定屏幕与时刻，计算应播内容（覆盖优先）。含草稿条目时明确标红，不假绿。</p>
     <div class="row-form">
       <input v-model.number="screen_id" type="number" placeholder="屏幕ID" />
       <input v-model="now_hm" placeholder="HH:MM" />
       <input v-model="weekday" placeholder="星期1-7" />
       <button class="primary" @click="run">求值</button>
     </div>
+    <p v-if="resultText">
+      齐套判定：
+      <span class="badge" :class="result.screen_ready ? '' : 'bad'">{{ result.screen_ready ? "齐套可播" : "含未可播素材" }}</span>
+      <span v-if="result.draft_item_count" class="badge bad">{{ result.draft_item_count }} 条草稿/退役</span>
+    </p>
     <pre style="white-space:pre-wrap;background:#0d1828;padding:12px;border-radius:10px;">{{ resultText }}</pre>
     <p class="err" v-if="error">{{ error }}</p>
   </div>`,
-  data() { return { screen_id: 1, now_hm: "10:30", weekday: "1", resultText: "", error: "" }; },
+  data() { return { screen_id: 1, now_hm: "10:30", weekday: "1", resultText: "", result: {}, error: "" }; },
   methods: {
     async run() {
       this.error = "";
@@ -829,11 +962,12 @@ app.component("evaluate-view", {
           method: "POST",
           body: JSON.stringify({ screen_id: this.screen_id, now_hm: this.now_hm, weekday: this.weekday })
         });
+        this.result = r;
         this.resultText = JSON.stringify(r, null, 2);
       } catch (e) { this.error = e.message; }
     }
   }
-});
+};
 '''
 
 VIEWS["history_view.js"] = r'''

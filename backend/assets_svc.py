@@ -13,9 +13,19 @@ from validators import require_asset_status, require_code, require_kind, require
 router = APIRouter(prefix="/api/assets", tags=["assets"])
 
 
-def _enrich(row: dict) -> dict:
+def _enrich(row: dict, conn=None) -> dict:
     row["kind_label"] = ASSET_KIND_LABEL.get(row["kind"], row["kind"])
     row["status_label"] = ASSET_STATUS_LABEL.get(row["status"], row["status"])
+    row["can_enter_playlist"] = row["status"] == "ready"
+    if conn is not None:
+        row["official_item_count"] = conn.execute(
+            "SELECT COUNT(*) c FROM playlist_items WHERE asset_id=?",
+            (row["id"],),
+        ).fetchone()["c"]
+        row["shadow_item_count"] = conn.execute(
+            "SELECT COUNT(*) c FROM playlist_item_shadows WHERE asset_id=? AND status='open'",
+            (row["id"],),
+        ).fetchone()["c"]
     return row
 
 
@@ -24,7 +34,7 @@ def list_assets(authorization: str | None = Header(default=None)):
     current_user(authorization)
     with connect() as conn:
         rows = rows_to_list(conn.execute("SELECT * FROM assets ORDER BY id DESC").fetchall())
-    return {"items": [_enrich(r) for r in rows]}
+        return {"items": [_enrich(r, conn) for r in rows]}
 
 
 @router.get("/{asset_id}")
@@ -32,9 +42,9 @@ def get_asset(asset_id: int, authorization: str | None = Header(default=None)):
     current_user(authorization)
     with connect() as conn:
         row = conn.execute("SELECT * FROM assets WHERE id=?", (asset_id,)).fetchone()
-    if not row:
-        raise HTTPException(404, "素材不存在")
-    return _enrich(dict(row))
+        if not row:
+            raise HTTPException(404, "素材不存在")
+        return _enrich(dict(row), conn)
 
 
 @router.post("")
@@ -76,6 +86,22 @@ def patch_asset(asset_id: int, body: dict, authorization: str | None = Header(de
         title = require_title(body.get("title", row["title"]), "素材标题")
         status = require_asset_status(body.get("status", row["status"]))
         duration = require_positive_int(body.get("duration_sec", row["duration_sec"]), "时长", 1, 3600)
+        if status != "ready" and row["status"] == "ready":
+            # 联查账实：仍在正式条目里（尤其已上屏清单）的素材不得回退为草稿/退役。
+            used = conn.execute(
+                """
+                SELECT COUNT(*) c FROM playlist_items i
+                JOIN publications p ON p.playlist_id=i.playlist_id
+                    AND p.official=1 AND p.status='published'
+                WHERE i.asset_id=?
+                """,
+                (asset_id,),
+            ).fetchone()["c"]
+            if used:
+                raise HTTPException(
+                    409,
+                    f"素材仍被 {used} 个已上屏正式清单引用，不得回退为{status}",
+                )
         conn.execute(
             "UPDATE assets SET title=?, status=?, duration_sec=? WHERE id=?",
             (title, status, duration, asset_id),

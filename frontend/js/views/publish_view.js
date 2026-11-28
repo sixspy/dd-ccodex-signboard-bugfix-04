@@ -5,13 +5,20 @@ window.SB_VIEWS["publish-view"] = {
     <div>
       <div class="panel">
         <h2>发布上屏</h2>
-        <p class="lead">甲：正式事务直写；乙：影子草案再升正。两边不得混用。</p>
+        <p class="lead">甲：正式事务直写；乙：影子草案再升正。两边不得混用。含草稿条目的清单在两条路径都被拒。</p>
         <div class="row-form">
           <input v-model.number="form.screen_id" type="number" placeholder="屏幕ID" />
           <input v-model.number="form.playlist_id" type="number" placeholder="清单ID" />
           <input v-model.number="form.window_id" type="number" placeholder="时段ID" />
           <input v-model="form.summary" placeholder="摘要" />
         </div>
+        <p class="hint" v-if="picked">
+          清单 {{ picked.code }}：
+          <span class="badge" :class="picked.ready_to_publish ? '' : 'bad'">
+            {{ picked.ready_to_publish ? "可上屏" : "不可上屏" }}
+          </span>
+          <span v-if="picked.blocked_reason" class="muted"> {{ picked.blocked_reason }}</span>
+        </p>
         <div class="row-form">
           <button class="primary" @click="official">正式发布（甲）</button>
           <button class="ghost" @click="shadow">写影子草案（乙）</button>
@@ -19,7 +26,7 @@ window.SB_VIEWS["publish-view"] = {
           <button class="primary" @click="promote">升正影子</button>
         </div>
         <p class="err" v-if="error">{{ error }}</p>
-        <p v-if="msg">{{ msg }}</p>
+        <p class="ok" v-if="msg">{{ msg }}</p>
       </div>
       <div class="panel">
         <h3>正式发布</h3>
@@ -49,14 +56,18 @@ window.SB_VIEWS["publish-view"] = {
   data() {
     return {
       form: { screen_id: 1, playlist_id: 1, window_id: 1, summary: "编排发布" },
-      shadowId: null, official: [], shadows: [], error: "", msg: ""
+      shadowId: null, official: [], shadows: [], playlists: [], error: "", msg: ""
     };
+  },
+  computed: {
+    picked() { return this.playlists.find(p => p.id === this.form.playlist_id) || null; }
   },
   async mounted() { await this.reload(); },
   methods: {
     async reload() {
       this.official = (await SB.api("/api/publish/official")).items;
       this.shadows = (await SB.api("/api/publish/shadows")).items;
+      this.playlists = (await SB.api("/api/playlists")).items;
     },
     async official() {
       this.error = ""; this.msg = "";

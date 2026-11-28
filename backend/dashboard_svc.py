@@ -26,6 +26,10 @@ def dashboard(authorization: str | None = Header(default=None)):
         overrides = conn.execute(
             "SELECT COUNT(*) c FROM overrides WHERE official=1 AND active=1"
         ).fetchone()["c"]
+        draft_items = conn.execute(
+            """SELECT COUNT(*) c FROM playlist_items i JOIN assets a ON a.id=i.asset_id
+               WHERE a.status != 'ready'"""
+        ).fetchone()["c"]
     return {
         "product": PRODUCT_META["name"],
         "domain": PRODUCT_META["domain"],
@@ -38,4 +42,5 @@ def dashboard(authorization: str | None = Header(default=None)):
         "open_shadows": shadows,
         "panic_events": panics,
         "active_overrides": overrides,
+        "draft_playlist_items": draft_items,
     }

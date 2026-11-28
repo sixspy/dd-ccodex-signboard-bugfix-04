@@ -93,3 +93,6 @@ th { color: var(--muted); font-weight: 600; }
   .rail { grid-auto-flow: column; overflow-x: auto; }
   .two-col { grid-template-columns: 1fr; }
 }
+.ok { color: var(--accent2); margin: 0; }
+.muted { color: var(--muted); }
+.warn-line { margin: 12px 0 0; color: var(--accent); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

@@ -8,7 +8,12 @@ from audit_svc import write_audit, write_history
 from auth import current_user, require_writer
 from db import connect, rows_to_list
 from locks import acquire, release
-from policies import assert_playlist_ready, assert_screen_online, assert_window_open
+from policies import (
+    assert_playlist_items_ready,
+    assert_playlist_ready,
+    assert_screen_online,
+    assert_window_open,
+)
 from validators import require_positive_int, require_title
 
 router = APIRouter(prefix="/api/publish", tags=["publish"])
@@ -62,6 +67,8 @@ def _load_refs(conn, screen_id, playlist_id, window_id):
         raise HTTPException(404, "屏幕/清单/时段窗不存在")
     assert_screen_online(screen["status"])
     assert_playlist_ready(playlist["status"])
+    # 跨表账实：含草稿/退役条目的清单不得升版本上屏。
+    assert_playlist_items_ready(conn, playlist_id)
     assert_window_open(window["status"])
     return screen, playlist, window
 
@@ -77,7 +84,7 @@ def publish_official(body: dict, authorization: str | None = Header(default=None
     summary = require_title(body.get("summary") or "正式发布", "发布摘要")
     layout_id = body.get("layout_id")
     lock_key = f"publish:{screen_id}"
-    acquire(lock_key, user["username"])
+    lock_token = acquire(lock_key, user["username"])
     try:
         with connect() as conn:
             _load_refs(conn, screen_id, playlist_id, window_id)
@@ -108,7 +115,7 @@ def publish_official(body: dict, authorization: str | None = Header(default=None
         write_audit(user["username"], "publish.official", {"id": pid, "version": version})
         return {"id": pid, "version": version, "path": "official"}
     finally:
-        release(lock_key, user["username"])
+        release(lock_key, lock_token)
 
 
 @router.post("/shadow")
@@ -155,7 +162,7 @@ def promote_shadow(shadow_id: int, authorization: str | None = Header(default=No
             raise HTTPException(409, "影子不可升正")
         screen_id = sh["screen_id"]
     lock_key = f"publish:{screen_id}"
-    acquire(lock_key, user["username"])
+    lock_token = acquire(lock_key, user["username"])
     try:
         with connect() as conn:
             sh = conn.execute("SELECT * FROM publish_shadows WHERE id=?", (shadow_id,)).fetchone()
@@ -191,4 +198,4 @@ def promote_shadow(shadow_id: int, authorization: str | None = Header(default=No
         write_audit(user["username"], "publish.promote", {"shadow_id": shadow_id, "id": pid})
         return {"id": pid, "version": version, "path": "shadow_promote"}
     finally:
-        release(lock_key, user["username"])
+        release(lock_key, lock_token)

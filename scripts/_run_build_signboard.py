@@ -35,7 +35,7 @@ def main() -> None:
 
     # root meta from base.main partial — call only the file writers we need
     w("requirements.txt", "fastapi==0.115.6\nuvicorn[standard]==0.32.1\npytest==8.3.4\nhttpx==0.28.1\n")
-    w("pytest.ini", "[pytest]\npythonpath = backend\ntestpaths = tests\n")
+    w("pytest.ini", "[pytest]\npythonpath = backend\ntestpaths = tests\npython_files = test_*.py bug_draft_*.py\n")
     w(".gitignore", "data/\n__pycache__/\n.pytest_cache/\n*.pyc\n.venv/\n")
     w(
         "Dockerfile",

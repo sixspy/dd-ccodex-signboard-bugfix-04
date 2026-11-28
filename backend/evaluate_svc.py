@@ -32,20 +32,32 @@ def evaluate_screen(body: dict, authorization: str | None = Header(default=None)
                 "playlist_id": ov["playlist_id"],
                 "asset_id": ov["asset_id"],
                 "now_hm": now_hm,
+                "screen_ready": True,
+                "draft_item_count": 0,
             }
             if ov["effect"] == "force_blank":
                 result["play"] = None
             elif ov["effect"] == "force_asset" and ov["asset_id"]:
                 asset = conn.execute("SELECT * FROM assets WHERE id=?", (ov["asset_id"],)).fetchone()
                 result["play"] = {"kind": "asset", "asset": dict(asset) if asset else None}
+                if asset and asset["status"] != "ready":
+                    result["screen_ready"] = False
+                    result["draft_item_count"] = 1
             elif ov["effect"] == "force_playlist" and ov["playlist_id"]:
                 items = rows_to_list(
                     conn.execute(
-                        "SELECT * FROM playlist_items WHERE playlist_id=? ORDER BY seq",
+                        """
+                        SELECT i.*, a.code asset_code, a.title asset_title, a.kind, a.status asset_status
+                        FROM playlist_items i JOIN assets a ON a.id=i.asset_id
+                        WHERE i.playlist_id=? ORDER BY i.seq
+                        """,
                         (ov["playlist_id"],),
                     ).fetchall()
                 )
+                draft_count = sum(1 for i in items if i["asset_status"] != "ready")
                 result["play"] = {"kind": "playlist", "items": items}
+                result["screen_ready"] = draft_count == 0
+                result["draft_item_count"] = draft_count
             return result
         pub = conn.execute(
             "SELECT * FROM publications WHERE screen_id=? AND official=1 AND status='published'",
@@ -64,18 +76,21 @@ def evaluate_screen(body: dict, authorization: str | None = Header(default=None)
         items = rows_to_list(
             conn.execute(
                 """
-                SELECT i.*, a.code asset_code, a.title asset_title, a.kind
+                SELECT i.*, a.code asset_code, a.title asset_title, a.kind, a.status asset_status
                 FROM playlist_items i JOIN assets a ON a.id=i.asset_id
                 WHERE i.playlist_id=? ORDER BY i.seq
                 """,
                 (pub["playlist_id"],),
             ).fetchall()
         )
+        draft_count = sum(1 for i in items if i["asset_status"] != "ready")
         return {
             "source": "publication",
             "version": pub["version"],
             "playlist_id": pub["playlist_id"],
             "window_id": pub["window_id"],
             "play": {"kind": "playlist", "items": items},
+            "screen_ready": draft_count == 0,
+            "draft_item_count": draft_count,
             "now_hm": now_hm,
         }

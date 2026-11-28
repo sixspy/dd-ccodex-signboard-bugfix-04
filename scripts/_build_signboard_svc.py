@@ -207,7 +207,51 @@ def assert_screen_online(status: str) -> None:
 
 def assert_asset_ready(status: str) -> None:
     if status != "ready":
-        raise HTTPException(409, "仅可播素材可进入清单")
+        raise HTTPException(409, "素材未可播（草稿/退役）不得加入正式清单")
+
+
+def playlist_readiness(conn, playlist_id: int) -> dict:
+    """跨表账实：正式条目数、非可播素材条目数、可否上屏。
+
+    读侧兜底：历史脏行（草稿直插正式区）也必须被识别，不得假绿。
+    """
+    row = conn.execute(
+        """
+        SELECT COUNT(*) total,
+               SUM(CASE WHEN a.status != 'ready' THEN 1 ELSE 0 END) bad
+        FROM playlist_items i JOIN assets a ON a.id=i.asset_id
+        WHERE i.playlist_id=?
+        """,
+        (playlist_id,),
+    ).fetchone()
+    total = row["total"] or 0
+    bad = row["bad"] or 0
+    if bad:
+        reason = f"含 {bad} 条未可播素材（草稿/退役），不得上屏"
+    elif total == 0:
+        reason = "空清单不可上屏"
+    else:
+        reason = ""
+    return {
+        "item_count": total,
+        "draft_item_count": bad,
+        "blocks_publish": bad > 0,
+        "blocked_reason": reason,
+    }
+
+
+def assert_playlist_items_ready(conn, playlist_id: int) -> None:
+    info = playlist_readiness(conn, playlist_id)
+    if info["draft_item_count"]:
+        raise HTTPException(409, info["blocked_reason"])
+    if info["item_count"] == 0:
+        raise HTTPException(409, info["blocked_reason"])
+
+
+def assert_shadow_asset_enterable(status: str) -> None:
+    """乙路径：草稿只许影子草案；退役素材连影子都不许。"""
+    if status not in ("draft", "ready"):
+        raise HTTPException(409, "已退役素材不得进入清单草案")
 
 
 def assert_resolution_compatible(screen_res: str, asset_res: str) -> None:
@@ -242,6 +286,7 @@ LOCKS = r'''
 from __future__ import annotations
 
 import time
+import uuid
 from fastapi import APIRouter, Header, HTTPException
 
 from auth import current_user, require_writer
@@ -250,28 +295,38 @@ from db import connect
 router = APIRouter(prefix="/api/locks", tags=["locks"])
 
 
-def acquire(lock_key: str, holder: str, ttl_sec: int = 20) -> None:
+def acquire(lock_key: str, holder: str, ttl_sec: int = 20) -> str:
+    """争用核销单段：一条条件 UPSERT 同时完成「查占用 + 抢锁 + 续期」。
+
+    单条语句在 SQLite 内原子执行，杜绝 SELECT/INSERT 之间的双成窗口。
+    每次抢锁生成唯一持有凭证（token），续期只认同名同凭证，杜绝同名双成。
+    抢锁失败时不写任何行，调用方据此整笔拒写。
+    """
+    token = f"{holder}@{uuid.uuid4().hex}"
     now = time.time()
     with connect() as conn:
-        row = conn.execute(
-            "SELECT holder, expires_at FROM write_locks WHERE lock_key=?",
-            (lock_key,),
-        ).fetchone()
-        if row and row["expires_at"] > now and row["holder"] != holder:
-            raise HTTPException(409, f"资源锁定中：{row['holder']}")
-        conn.execute(
+        cur = conn.execute(
             "INSERT INTO write_locks(lock_key,holder,expires_at) VALUES(?,?,?) "
-            "ON CONFLICT(lock_key) DO UPDATE SET holder=excluded.holder, expires_at=excluded.expires_at",
-            (lock_key, holder, now + ttl_sec),
+            "ON CONFLICT(lock_key) DO UPDATE SET holder=excluded.holder, expires_at=excluded.expires_at "
+            "WHERE write_locks.expires_at <= ? OR write_locks.holder = excluded.holder",
+            (lock_key, token, now + ttl_sec, now),
         )
         conn.commit()
+        if cur.rowcount != 1:
+            row = conn.execute(
+                "SELECT holder FROM write_locks WHERE lock_key=?",
+                (lock_key,),
+            ).fetchone()
+            current = row["holder"].split("@", 1)[0] if row else "未知"
+            raise HTTPException(409, f"资源锁定中：{current}")
+    return token
 
 
-def release(lock_key: str, holder: str) -> None:
+def release(lock_key: str, token: str) -> None:
     with connect() as conn:
         conn.execute(
             "DELETE FROM write_locks WHERE lock_key=? AND holder=?",
-            (lock_key, holder),
+            (lock_key, token),
         )
         conn.commit()
 
@@ -283,8 +338,8 @@ def api_acquire(body: dict, authorization: str | None = Header(default=None)):
     key = (body.get("lock_key") or "").strip()
     if not key:
         raise HTTPException(400, "缺少 lock_key")
-    acquire(key, user["username"], int(body.get("ttl_sec") or 20))
-    return {"ok": True, "lock_key": key, "holder": user["username"]}
+    token = acquire(key, user["username"], int(body.get("ttl_sec") or 20))
+    return {"ok": True, "lock_key": key, "holder": user["username"], "token": token}
 
 
 @router.post("/release")
@@ -292,7 +347,8 @@ def api_release(body: dict, authorization: str | None = Header(default=None)):
     user = current_user(authorization)
     require_writer(user)
     key = (body.get("lock_key") or "").strip()
-    release(key, user["username"])
+    token = (body.get("token") or "").strip()
+    release(key, token)
     return {"ok": True}
 '''
 
